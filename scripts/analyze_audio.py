@@ -7,6 +7,7 @@ Usage: python analyze_audio.py VIDEO --out WORKDIR [--top 25]
 
 Writes WORKDIR/audio_peaks.json and prints a table:
   time | lift (dB above the surrounding minute) | how long the burst lasts
+and, when YouTube published it, the moments viewers replayed most.
 """
 import argparse
 import json
@@ -44,6 +45,30 @@ def loudness(video):
     base = np.array([np.median(smooth[max(0, i - half):i + half + 1])
                      for i in range(len(smooth))])
     return db, smooth - base, len(pcm) / SR
+
+
+def replays(video, n):
+    """YouTube's "most replayed" curve, 0-1 for each of n windows, from the
+    .info.json that fetch.py saves beside the video. None when there is none
+    (few views, or not from YouTube)."""
+    try:
+        with open(os.path.splitext(video)[0] + ".info.json", encoding="utf-8") as fh:
+            heat = json.load(fh).get("heatmap") or []
+    except (OSError, ValueError):
+        return None
+    if not heat:
+        return None
+    # shortcut: assumes the whole video was downloaded; with fetch.py --section
+    # the times do not line up, so the curve is ignored there.
+    if abs(heat[-1]["end_time"] - n * WIN) > 5:
+        return None
+    out = np.zeros(n, dtype=np.float32)
+    for h in heat:
+        out[int(h["start_time"] / WIN):int(np.ceil(h["end_time"] / WIN))] = h["value"]
+    # Every viewer sees the opening, so it always looks popular.
+    k = int(30 / WIN)
+    out[:k] = np.minimum(out[:k], np.median(out))
+    return out
 
 
 def main():
@@ -94,6 +119,14 @@ def main():
     for r in rows:
         print(f"{r['time']:>8} {r['lift_db']:>7}  "
               f"{ts(r['burst_start'])}-{ts(r['burst_end'])}")
+    heat = replays(args.video, len(db))
+    if heat is not None:
+        top = []
+        for i in np.argsort(-heat, kind="stable"):
+            if heat[i] >= 0.25 and all(abs(i - j) * WIN >= 20 for j in top):
+                top.append(int(i))
+        print("most replayed by viewers, strongest first: "
+              + " ".join(ts(i * WIN) for i in top[:8]))
 
 
 if __name__ == "__main__":

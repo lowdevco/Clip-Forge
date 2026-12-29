@@ -22,6 +22,27 @@ does the mechanics; your job is the choices. Read this before writing
 Default is `premium`. If the user names a look ("hype edit", "keep it
 clean"), that settles it.
 
+## Cuts: clean by default
+
+The renderer does what an editor does at the cutting point. You choose the
+moment to within half a second; it finds the exact frame.
+
+- **Edges.** A clip opens just before a word and closes after the last one
+  has rung out. If the source changes camera right beside your time, the edge
+  moves past it. `edges` in the output says what moved. `"snap": false`
+  turns this off.
+- **Silences.** `"tighten": true` finds them in the sound itself, not only in
+  the transcript, so it also works with subtitles that have rough timing.
+  Laughter, a breath before a punchline and pauses under 0.7 s are kept.
+  When there is constant sound underneath (music, a crowd, gunfire) it falls
+  back to the gaps between words.
+- **Joins.** Sound is crossfaded across every join. In `story` the zoom
+  changes on the same frame as the join, so the jump reads as a camera
+  change.
+- **Choose good places anyway.** No tool can fix a clip that starts in the
+  middle of a thought. Start on the sentence that hooks and end on the
+  payoff.
+
 ## Beats: where the picture reacts
 
 A beat is a moment the edit should land on: the shot, the goal, the
@@ -48,7 +69,7 @@ list keeps the found beats and adds yours.
 | `punch` | Quick zoom in that settles back | Any hit, kill, goal, punchline |
 | `shake` | Short camera shake | Explosions, heavy impacts, a clutch |
 | `flash` | Brief white flash | A result screen, a cut to the payoff |
-| `slowmo` | Half speed for `len` seconds | The one best moment of the clip, once |
+| `slowmo` | Half speed for `len` seconds, with real in-between frames | The one best moment of the clip, once |
 
 `"text"` on a beat pops a callout word on screen for about a second
 ("CLUTCH", "1 HP", "GOAL"). Rules for callouts:
@@ -77,8 +98,17 @@ The `hook` is the headline for the first 3.5 seconds.
 
 - Talk needs captions; most viewers watch without sound at first. Gameplay
   with no voice needs none (`"captions": false`).
-- Styles: `bold` (default), `clean` (calm content), `neon` and `fire`
-  (gameplay, hype).
+- Styles set the colours: `bold` (default), `clean` (calm content), `neon`
+  and `fire` (gameplay, hype).
+- Modes set the movement: `"captions": "highlight"` (default), `"box"` (talk),
+  `"word"` (fast, high energy) or `"build"` (calm, explaining). Keep one mode
+  for all clips of a video, so the channel has a look.
+- `"emphasis": [...]` makes words larger in the accent colour. Amounts and the
+  hook's starred words are already in. Add one to three per clip: the claim,
+  the twist, the name. If every line has a big word, none of them is big.
+- They keep off faces by themselves, at one height for the whole clip. Set
+  `"caption_y"` when something else matters there: a product, a scoreboard, a
+  name card.
 - The transcript is the caption. If a name or term is wrong, fix it in
   `transcript.json` and re-render with `--only`.
 
@@ -91,6 +121,9 @@ low-effort clip.
   then with `"zoom": 1.6` or more and `"hook_hold": true`.
 - Two people in one wide shot: run `track.py`, then `stack` (both on screen)
   or `speaker` with the `focus_path` it writes (cuts to whoever is talking).
+- Someone who walks about: `track.py` follows them with `"glide"` points in
+  the `focus_path`. By hand, `[t, x, "glide"]` moves steadily to that point;
+  `[t, x]` jumps to it.
 - Check a frame of every clip. A cropped-off face or a caption over the
   action undoes everything else.
 

@@ -5,15 +5,15 @@ Usage:
   python tools/build.py              # writes dist/*.zip
   python tools/build.py --install    # also copies the skills to ~/.claude/skills
 
-Builds four self-contained skills from the one source in this repo:
+Builds one self-contained skill for the main SKILL.md and one for each file in
+commands/, from the one source in this repo:
 
-  clip-forge      works out the kind of video itself (and accepts the three
+  clip-forge      works out the kind of video itself (and accepts the
                   commands typed at the start of a message)
-  clip-gameplay   fixed to gameplay mode
-  clip-podcast    fixed to podcast mode
-  clip-video      fixed to general-video mode
+  clip-<mode>     fixed to that mode: gameplay, podcast, sports, tutorial,
+                  video or edit
 
-The three command skills are the main SKILL.md with a different name,
+The command skills are the main SKILL.md with a different name,
 description and a "mode is fixed" note from commands/<name>.md. Each zip holds
 one folder, <name>/SKILL.md plus scripts, assets and references, which is the
 shape the Claude app expects for a skill upload.

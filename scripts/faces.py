@@ -20,6 +20,7 @@ def _load():
     if _state["kind"] is not None:
         return
     import cv2
+    import numpy as np
     # OpenCV 5 prefers the 2026 export (dynamic input size); OpenCV 4 needs
     # the 2023 one. Try the better match first, then the other.
     models = [YUNET_2026, YUNET] if cv2.__version__.startswith("5") \
@@ -27,17 +28,21 @@ def _load():
     for model in models:
         if not (hasattr(cv2, "FaceDetectorYN") and os.path.exists(model)):
             continue
-        try:
-            _state["det"] = cv2.FaceDetectorYN.create(model, "", (320, 320),
-                                                      0.6, 0.3, 50)
-            _state["kind"] = "yunet"
-            return
-        except Exception:  # noqa: BLE001
-            pass
+        # OpenCV on Windows cannot open a path with non-English letters (a user
+        # name, say), so the second try hands it the file's contents.
+        for source in ((model, ""), ("onnx", np.fromfile(model, np.uint8),
+                                     np.empty(0, np.uint8))):
+            try:
+                _state["det"] = cv2.FaceDetectorYN.create(*source, (320, 320),
+                                                          0.6, 0.3, 50)
+                _state["kind"] = "yunet"
+                return
+            except Exception:  # noqa: BLE001
+                pass
     for xml in (os.path.join(getattr(getattr(cv2, "data", None), "haarcascades", ""),
                              "haarcascade_frontalface_default.xml"),
                 os.path.join(ASSETS, "haarcascade_frontalface_default.xml")):
-        if os.path.exists(xml):
+        if hasattr(cv2, "CascadeClassifier") and os.path.exists(xml):   # gone in OpenCV 5
             c = cv2.CascadeClassifier(xml)
             if not c.empty():
                 _state["det"], _state["kind"] = c, "haar"

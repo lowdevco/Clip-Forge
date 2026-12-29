@@ -19,7 +19,7 @@
   and captions are animated.
 </p>
 
-<p>Created by <a href="https://github.com/lowdevco">lowdevco</a></p>
+<p><strong>v2.0</strong> &middot; Created by <a href="https://github.com/lowdevco">lowdevco</a></p>
 
 <hr />
 
@@ -283,7 +283,7 @@
     </tr>
     <tr>
       <td align="center"><strong>Captions</strong></td>
-      <td align="center">Word by word, in four looks: <code>bold</code>, <code>clean</code>, <code>neon</code>, <code>fire</code>. English and Malayalam</td>
+      <td align="center">Word by word, in English and Malayalam. Four ways to move (<code>highlight</code>, <code>box</code>, <code>word</code>, <code>build</code>) in four looks (<code>bold</code>, <code>clean</code>, <code>neon</code>, <code>fire</code>). Amounts and key words stand out, and the text keeps off faces</td>
     </tr>
     <tr>
       <td align="center"><strong>Sound</strong></td>
@@ -291,7 +291,11 @@
     </tr>
     <tr>
       <td align="center"><strong>Finishing touches</strong></td>
-      <td align="center">Outro tag, channel watermark, progress bar, silences trimmed</td>
+      <td align="center">Outro tag, channel watermark, progress bar</td>
+    </tr>
+    <tr>
+      <td align="center">Clean cuts</td>
+      <td align="center">Never starts or ends inside a word, trims real silences, keeps laughs, and crossfades every join</td>
     </tr>
     <tr>
       <td align="center"><strong>Safe area</strong></td>
@@ -376,7 +380,7 @@
     </tr>
     <tr>
       <td align="center"><code>tools/selftest.py</code></td>
-      <td align="center">Checks the whole skill without rendering any video</td>
+      <td align="center">Checks the whole skill, including one short test render</td>
     </tr>
   </tbody>
 </table>

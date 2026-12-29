@@ -18,7 +18,8 @@ Prints one JSON line per clip:
               (cx, cy as 0-1), size, and share of the talking in that shot
   suggest     speaker | stack | blur, with the reason
   focus_path  [[source seconds, cx], ...] crop positions: a new one at every
-              camera cut and whenever the speaker changes
+              camera cut and whenever the speaker changes. When the speaker
+              walks about, extra points marked "glide" follow them smoothly
   no_face     share of the clip where no face was found
 
 --write stores "focus_path" and, where it applies, "faces" back into
@@ -82,6 +83,11 @@ def scan(video, start, end):
     while True:
         ok, frame = cap.read()
         t = start + k / fps
+        # The frame's own timestamp: counting frames drifts when the frame
+        # rate varies, and puts the crop change a frame early or late.
+        stamp = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000
+        if ok and stamp > 0 and abs(stamp - t) < 2:
+            t = stamp
         if not ok or t > end:
             break
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
@@ -131,21 +137,21 @@ def scan(video, start, end):
 
 def track_shot(rows, active):
     """rows: [(t, faces)] of one shot. Returns (people, speaker index per
-    sample or -1). People are grouped by horizontal position."""
+    sample or -1). A face belongs to the person last seen closest to it, so
+    someone who walks across the frame stays one person."""
     people = []
     assign = []
     for _, found in rows:
         mine = {}
         for f in found:
-            for i, p in enumerate(people):
-                if abs(np.median(p["cx"][-30:]) - f["cx"]) < 0.10:
-                    break
-            else:
-                people.append({"cx": [], "cy": [], "h": []})
+            gaps = [(abs(np.median(p["cx"][-3:]) - f["cx"]), i)
+                    for i, p in enumerate(people) if i not in mine]
+            gap, i = min(gaps, default=(1.0, 0))
+            if gap >= 0.10:
+                people.append({"cx": [], "cy": [], "h": [], "at": {}})
                 i = len(people) - 1
-            if i in mine:
-                continue
             p = people[i]
+            p["at"][len(assign)] = f["cx"]
             p["cx"].append(f["cx"])
             p["cy"].append(f["cy"])
             p["h"].append(f["h"])
@@ -193,9 +199,29 @@ def track_shot(rows, active):
     out = [{"cx": round(float(np.median(people[i]["cx"])), 3),
             "cy": round(float(np.median(people[i]["cy"])), 3),
             "h": round(float(np.median(people[i]["h"])), 3),
-            "talk_share": round(float(share[a]), 2)}
+            "talk_share": round(float(share[a]), 2),
+            "at": people[i]["at"]}
            for a, i in enumerate(keep)]
     return out, speaker
+
+
+def follow(times, at):
+    """Path points for one person over some samples: a single position when
+    they stay put, a smooth series when they move. at: {sample index: cx}."""
+    idx = np.arange(len(times))
+    known = [j for j in idx if j in at]
+    if not known:
+        return []
+    x = np.interp(idx, known, [at[j] for j in known])
+    if len(x) < 2 * SAMPLE_HZ or np.percentile(x, 95) - np.percentile(x, 5) < 0.06:
+        return [[times[0], round(float(np.median(x)), 3)]]
+    r = int(SAMPLE_HZ * 1.5)
+    kern = np.exp(-0.5 * (np.arange(-r, r + 1) / (SAMPLE_HZ * 0.5)) ** 2)
+    x = np.convolve(np.pad(x, r, mode="edge"), kern / kern.sum(), mode="valid")
+    step = SAMPLE_HZ // 2
+    picks = list(range(0, len(x) - 1, step)) + [len(x) - 1]
+    return [[times[j], round(float(x[j]), 4)] + (["glide"] if n else [])
+            for n, j in enumerate(picks)]
 
 
 def summarise(video, clip):
@@ -217,17 +243,22 @@ def summarise(video, clip):
             continue
         rows = [(samples[j][0], samples[j][2]) for j in idx]
         people, speaker = track_shot(rows, [bool(active[j]) for j in idx])
+        at = [p.pop("at") for p in people]
         shots.append({"start": round(t0, 2), "end": round(t1, 2), "people": people})
         if not people:
-            path.append([round(t0, 2), 0.5])       # nobody found: centre
+            path.append([round(t0, 3), 0.5])       # nobody found: centre
             continue
-        last = None
-        for (t, _), sp in zip(rows, speaker):
-            if sp != last:
-                path.append([round(t0 if last is None else t, 2),
-                             people[sp]["cx"]])
-                last = sp
-    path = path[:60]
+        j = 0
+        while j < len(rows):                       # one turn of one speaker
+            e = j
+            while e < len(rows) and speaker[e] == speaker[j]:
+                e += 1
+            ts = [round(t0 if i == 0 else rows[i][0], 3) for i in range(j, e)]
+            mine = {i - j: at[speaker[j]][i] for i in range(j, e)
+                    if i in at[speaker[j]]}
+            path += follow(ts, mine) or [[ts[0], people[speaker[j]]["cx"]]]
+            j = e
+    path = path[:300]
 
     dur = max(end - start, 0.1)
     no_face = float((counts == 0).mean())

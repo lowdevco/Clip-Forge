@@ -16,6 +16,7 @@ that shows how one moment plays out from start to finish.
 off a facecam box [x, y, w, h] in source pixels for the "split" layout.
 """
 import argparse
+import sys
 
 import cv2
 import numpy as np
@@ -65,7 +66,9 @@ def make_sheet(video, times, out, grid=False, cols=3, tile_w=None, crop=None):
     while len(tiles) % cols:
         tiles.append(blank)
     rows = [np.hstack(tiles[i:i + cols]) for i in range(0, len(tiles), cols)]
-    cv2.imwrite(out, np.vstack(rows), [cv2.IMWRITE_JPEG_QUALITY, 82])
+    # Not cv2.imwrite: it fails without a word on a missing folder, and on
+    # Windows on any folder name that is not English.
+    cv2.imencode(".jpg", np.vstack(rows), [cv2.IMWRITE_JPEG_QUALITY, 82])[1].tofile(out)
     return out
 
 
@@ -81,6 +84,7 @@ def main():
     ap.add_argument("--crop", help="x,y,w,h in source pixels: show only this "
                     "region, enlarged (read a scoreboard, kill feed or HUD)")
     args = ap.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8")
     crop = [int(v) for v in args.crop.split(",")] if args.crop else None
 
     if args.span:

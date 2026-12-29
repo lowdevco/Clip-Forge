@@ -5,8 +5,8 @@ description: Turn a long YouTube video, podcast, gameplay recording, match or tu
 
 # ClipForge
 
-Long video in, a handful of finished vertical clips out. ClipForge is built
-by lowdevco.
+Long video in, a handful of finished vertical clips out. This is ClipForge
+v2.0, built by lowdevco.
 
 The bar is a clip that looks like an experienced editor made it: the picture
 fills the frame, the colour has punch, the picture and sound react on the
@@ -201,6 +201,7 @@ For every approved clip decide five things, then write `<workdir>/clips.json`:
 | Treatment | `edit` | From the mode reference, unless the user named a look |
 | Headline | `hook` | 3–8 words, one or two `*starred*` words, true to the clip |
 | Beats | `beats` | The 2–3 moments the picture reacts to; exact times beat `auto` |
+| Cuts | `start`, `end`, `tighten` | Give times to within half a second; the renderer finds the clean edge (below) |
 | Ending | `end`, `outro` | End on the payoff, never in an end card or menu |
 
 ```json
@@ -213,6 +214,13 @@ For every approved clip decide five things, then write `<workdir>/clips.json`:
              {"t": 2231.0, "fx": "slowmo", "len": 1.2}]}
 ]}
 ```
+
+**Cuts.** `render.py` listens to the sound around your times and moves
+`start` and `end` (under half a second) so a clip never opens or closes inside
+a word, or shows a flash of another camera. `"tighten": true` takes out
+silences over 0.7 s where the sound really is quiet, so laughs and reactions
+stay. Joins are crossfaded, and in `story` the zoom changes on the join to
+hide the jump. To cut at exactly the times you gave, set `"snap": false`.
 
 **Edits**
 
@@ -246,9 +254,25 @@ callout. Slow motion at most once per clip, on the payoff.
 |---|---|---|
 | `--edit hype\|premium\|story\|clean\|raw` | `"edit"` | The editing treatment |
 | `--style bold\|clean\|neon\|fire` | `"style"` | Caption look and accent colour. `bold`: white capitals, yellow accent (default). `clean`: smaller sentence case, pale blue. `neon`: green accent, purple outline. `fire`: largest, orange accent |
+| `--captions highlight\|box\|word\|build` | `"captions"` | How the caption words move (below). `false` = no captions |
 | `--outro "Follow for more"` | `"outro"` | Tag that pops over the last 1.6 s |
 | `--watermark "@name"` | `"watermark"` | Small see-through channel tag for the whole clip |
 | `--progress` | `"progress"` | Thin bar along the top that fills as the clip plays |
+
+**Captions**, any mode with any style:
+
+| Mode | Result | Best for |
+|---|---|---|
+| `highlight` | Up to three words, the spoken one lights up (default) | Anything |
+| `box` | A coloured box jumps from word to word | Podcasts, interviews, stories |
+| `word` | One big word at a time | Fast talk, hype, gameplay commentary |
+| `build` | The phrase fills in as it is said | Tutorials, serious or calm talk |
+
+Amounts (`₹40,000`, `100%`, `lakh`) and the hook's `*starred*` words come out
+larger in the accent colour. Add the few words that carry the clip with
+`"emphasis": ["crazy", "never"]`; `false` turns it all off. Captions and the
+watermark move by themselves when they would cover a face; `"caption_y"` sets
+the caption height by hand.
 
 ### 5b. Render
 
@@ -257,7 +281,9 @@ python scripts/render.py <video> --clips <workdir>/clips.json --out <workdir>/sh
 ```
 
 - It prints one JSON line per clip: `ok`, `file`, `layout`, `edit`,
-  `seconds`, and `beats` with the times the effects landed.
+  `seconds`, `start` and `end` as really cut, `edges` (what was moved and
+  why), `silence_cut`, `captions` and `caption_y`, and `beats` with the times
+  the effects landed.
 - A full render takes about 1.5× the clip's length per clip on an ordinary
   PC. Say how long, and run it in the background.
 - When framing or a beat time is a guess, run `--preview` first: small fast
@@ -279,7 +305,8 @@ Check the headline (2 s), one beat, and the last second. Every clip must pass:
 | The subject is in frame, nothing important cropped off | `layout`, `focus_x`, `zoom` or `facecam` |
 | The frame is full, not a small picture floating in blur | `center` / `speaker`, or `blur` with `"zoom": 1.6`+ and `"hook_hold": true` |
 | The hook is readable and true to the clip | Rewrite `hook` |
-| Captions do not sit on a face or on the part of the game that matters | `layout` or `"captions": false` for voiceless gameplay |
+| Captions do not sit on a face or on the part of the game that matters | `"caption_y"`, `layout`, or `"captions": false` for voiceless gameplay |
+| The first and last words are whole, and no needed word was dropped (compare `start` / `end` / `edges` with the transcript) | Move `start` / `end` to the word you want; `"snap": false` if the renderer keeps choosing wrong |
 | Beats land on the actual moment, not near it | Exact `t` in `beats` |
 | The clip ends on the payoff, not in an end card or menu | Move `end`; check with `peek.py --range` |
 | Caption words are right (names, terms) | Fix `transcript.json`, re-render |

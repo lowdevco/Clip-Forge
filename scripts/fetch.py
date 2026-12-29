@@ -11,6 +11,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -37,11 +38,19 @@ def main():
     ap.add_argument("--langs", default="en.*,ml.*",
                     help="subtitle languages to try (yt-dlp --sub-langs)")
     args = ap.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8")     # titles have emoji, Malayalam
 
     os.makedirs(args.out, exist_ok=True)
     h = args.max_height
+    # Each section gets its own file, or yt-dlp would keep the one before.
+    part = "_" + re.sub(r"\D+", "-", args.section) if args.section else ""
+    saved = os.path.join(args.out, "downloaded.txt")   # yt-dlp appends to it
+    if os.path.exists(saved):
+        os.remove(saved)
     cmd = ytdlp_cmd() + [
-        "--no-playlist", "--restrict-filenames",
+        "--no-playlist", "--restrict-filenames", "--no-progress",
+        # One refused subtitle (HTTP 429) must not stop the others or the video.
+        "--ignore-errors",
         "-f", f"bv*[height<={h}]+ba/b[height<={h}]/b",
         "-S", "vcodec:h264,res,acodec:m4a",
         "--merge-output-format", "mp4",
@@ -49,30 +58,27 @@ def main():
         "--sub-langs", args.langs + ",-live_chat",
         "--sub-format", "json3/vtt/best",
         "--write-info-json",
-        "-o", os.path.join(args.out, "%(id)s.%(ext)s"),
+        "--print-to-file", "after_move:filepath", saved,
+        "-o", os.path.join(args.out, f"%(id)s{part}.%(ext)s"),
     ]
     if args.section:
         cmd += ["--download-sections", f"*{args.section}"]
     cmd.append(args.url)
 
     proc = subprocess.run(cmd)
-    videos = sorted(glob.glob(os.path.join(args.out, "*.mp4")),
-                    key=os.path.getmtime)
-    if not videos:
-        # Subtitle errors (HTTP 429) can abort the run; retry video only.
-        retry = [c for c in cmd if c not in ("--write-subs", "--write-auto-subs")]
-        proc = subprocess.run(retry)
-        videos = sorted(glob.glob(os.path.join(args.out, "*.mp4")),
-                        key=os.path.getmtime)
-    if not videos:
+    video = None
+    if os.path.exists(saved):
+        with open(saved, encoding="utf-8") as fh:
+            video = fh.read().strip().split("\n")[-1].strip()
+        os.remove(saved)
+    if not video or not os.path.exists(video):
         sys.exit(f"Download failed (yt-dlp exit code {proc.returncode}). "
                  "If the error mentions sign-in or bot checks, update yt-dlp "
                  "(python -m pip install -U yt-dlp) and try again.")
 
-    video = videos[-1]
     stem = os.path.splitext(video)[0]
-    subs = sorted(glob.glob(stem + ".*.json3") + glob.glob(stem + ".*.vtt")
-                  + glob.glob(stem + ".*.srt"))
+    subs = sorted(p for ext in ("json3", "vtt", "srt")
+                  for p in glob.glob(f"{glob.escape(stem)}.*.{ext}"))
     meta = {}
     info_path = stem + ".info.json"
     if os.path.exists(info_path):

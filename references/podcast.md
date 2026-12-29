@@ -20,8 +20,9 @@ user what to install; do not fall back to guessing from audio.
 4. Run `analyze_audio.py` as a second opinion: its peaks are laughter and
    raised voices. A passage you liked that also has a peak is a strong
    candidate; a peak with no good passage around it is not one.
-5. Snap `start` and `end` to word boundaries from `transcript.json` so a clip
-   never opens or closes mid-word. Leave 0.15 s of air on each side.
+5. Take `start` from the first word you want and `end` from the last one, in
+   `transcript.json`. The renderer adds the breathing room and finds the
+   clean edge; check `start`, `end` and `edges` in its output.
 
 ## Framing: follow the speaker
 
@@ -72,8 +73,11 @@ Read `references/editing.md`. For talk:
 - `"edit": "story"`: zoom cuts on sentence changes give a single-camera
   shot the rhythm of a multi-camera edit. Use `clean` for serious or
   business content.
-- `"tighten": true`: removes silences longer than 0.7 s.
-- Captions on, always. Style `bold`; `clean` for calm content.
+- `"tighten": true`: removes silences longer than 0.7 s. Laughter and
+  reactions are kept, because it listens to the sound.
+- Captions on, always: `"captions": "box"`, style `bold`. For calm content
+  `"build"` with style `clean`. Put the words that carry the claim in
+  `"emphasis"`.
 - Beats are optional in talk. One `punch` on the punchline or the key
   number, with a callout of that number, is plenty.
 - Hook line in the speaker's language, with `*stars*` on the key words. For

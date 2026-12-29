@@ -65,7 +65,8 @@ phone.
 
 Read `references/editing.md`. For gameplay:
 
-- `"edit": "hype"`, caption style `fire` or `neon`.
+- `"edit": "hype"`, caption style `fire` or `neon`, and `"captions": "word"`
+  when someone talks.
 - Leave `"beats"` unset for automatic beats on the loudest hits, or give
   your own where you can see the exact moment. Add `"auto"` to the list to
   keep both.

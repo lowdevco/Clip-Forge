@@ -38,6 +38,8 @@ moments and no scored table.
 | "make it pop", "hype", "like a gaming montage" | `"edit": "hype"`, style `fire` or `neon` |
 | "clean", "professional", "for LinkedIn" | `"edit": "clean"`, style `clean`, no outro |
 | "podcast style", "like the big podcast clips" | `"edit": "story"`, `stack` or `speaker` via `track.py`, style `bold` |
+| "one word at a time", "big captions" | `"captions": "word"` |
+| "box captions", "highlight the word" | `"captions": "box"` |
 | "just captions" | `"edit": "clean"`, `"grade": "none"`, no hook |
 | "no captions", "no text" | `"captions": false`, omit `hook` |
 | "slow-mo on the …" | a `slowmo` beat at that moment |

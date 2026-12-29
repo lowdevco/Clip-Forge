@@ -9,8 +9,9 @@ Order tried in "auto": subtitle file (--subs, or one sitting next to the video)
 -> faster-whisper -> sherpa-onnx (models come from GitHub, so it also works
 where Hugging Face is blocked).
 
-Writes WORKDIR/transcript.json  {"language","source","words":[{"s","e","w"}],
+Writes WORKDIR/transcript.json  {"language","source","exact","words":[{"s","e","w"}],
                                  "segments":[{"start","end","text"}]}
+       ("exact": the word times were measured, not estimated inside a line)
 and    WORKDIR/transcript.txt   compact "[mm:ss] text" lines for reading.
 Exit code 3 means no transcript could be made (use audio-only mode).
 """
@@ -67,25 +68,34 @@ def ts(t):
 
 # ---------- subtitle parsers -------------------------------------------------
 def parse_json3(path):
+    """Return (words, True when YouTube timed every word itself)."""
     with open(path, encoding="utf-8") as fh:
         data = json.load(fh)
     words = []
+    # Auto captions time every word, except one alone on its line.
+    auto = any("tOffsetMs" in s for ev in data.get("events", [])
+               for s in ev.get("segs", []))
     for ev in data.get("events", []):
         segs = [s for s in ev.get("segs", []) if s.get("utf8", "").strip()]
         if not segs:
             continue
         t0 = ev.get("tStartMs", 0) / 1000
         t1 = t0 + ev.get("dDurationMs", 0) / 1000
-        timed = len(segs) > 1 or "tOffsetMs" in segs[0]
-        if timed:  # auto captions: one seg per word, each with its own offset
+        if auto:                     # one seg per word, each with its own offset
             starts = [t0 + s.get("tOffsetMs", 0) / 1000 for s in segs]
             for i, s in enumerate(segs):
-                end = starts[i + 1] if i + 1 < len(segs) else min(t1, starts[i] + 1.2)
+                # A word "ends" where the next one starts, even after a long
+                # pause. Nobody takes that long, so the caption would hang.
+                end = min(starts[i + 1] if i + 1 < len(segs) else t1,
+                          starts[i] + 0.4 + 0.08 * len(s["utf8"].strip()))
                 words += spread_words(s["utf8"].strip(), starts[i],
                                       max(end, starts[i] + 0.05))
         else:
-            words += spread_words(segs[0]["utf8"].replace("\n", " "), t0, t1)
-    return words
+            words += spread_words("".join(s.get("utf8", "") for s in ev["segs"]), t0, t1)
+    if auto:                         # lines overlap: two are on screen at once
+        for a, b in zip(words, words[1:]):
+            a["e"] = max(min(a["e"], b["s"]), round(a["s"] + 0.05, 3))
+    return words, auto
 
 
 TIME = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{3})")
@@ -98,8 +108,9 @@ def _sec(m):
 
 def parse_vtt_srt(path):
     with open(path, encoding="utf-8-sig") as fh:
-        blocks = re.split(r"\n\s*\n", fh.read().replace("\r", ""))
-    words, last_text = [], None
+        # YouTube puts a line with one space inside a cue; that does not end it.
+        blocks = re.split(r"\n\n+|\n\s+\n(?=.*\n?.*-->)", fh.read().replace("\r", ""))
+    words, before = [], []
     for block in blocks:
         lines = [ln for ln in block.split("\n") if ln.strip()]
         idx = next((i for i, ln in enumerate(lines) if "-->" in ln), None)
@@ -109,31 +120,58 @@ def parse_vtt_srt(path):
         if len(times) < 2:
             continue
         start, end = _sec(times[0]), _sec(times[1])
-        text = " ".join(lines[idx + 1:])
-        text = html.unescape(re.sub(r"<[^>]+>", "", text)).strip()
-        # YouTube auto .vtt repeats the previous line in each rolling cue.
-        if last_text and text.startswith(last_text):
-            text = text[len(last_text):].strip()
-        elif text == last_text:
-            text = ""
-        if text:
-            words += spread_words(text, start, end)
-            last_text = " ".join(lines[idx + 1:]).strip()
-            last_text = html.unescape(re.sub(r"<[^>]+>", "", last_text))
+        lines = [html.unescape(re.sub(r"<[^>]+>", "", ln)).strip()
+                 for ln in lines[idx + 1:]]
+        lines = [ln for ln in lines if ln]
+        if not lines:
+            continue
+        # YouTube auto .vtt opens each rolling cue with the lines still on
+        # screen from the one before: skip as many as match.
+        old = next(n for n in range(len(lines), -1, -1)
+                   if before[len(before) - n:] == lines[:n])
+        text = " ".join(lines[old:])
+        if before and text.startswith(before[-1] + " "):   # one line that grows
+            text = text[len(before[-1]):]
+        words += spread_words(text, start, end)
+        before = lines
     return words
+
+
+def video_info(video):
+    """What fetch.py saved about the video, or {}."""
+    try:
+        with open(os.path.splitext(video)[0] + ".info.json",
+                  encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def spoken_language(video):
+    """The language of the downloaded audio ("en-US" -> "en"), or "auto".
+    YouTube marks the captions of its auto-dubs "-orig" too, so the file names
+    alone cannot tell which captions match what is said."""
+    return (video_info(video).get("language") or "auto").split("-")[0]
 
 
 def find_subs(video, lang):
     stem = os.path.splitext(video)[0]
-    found = glob.glob(stem + ".*.json3") + glob.glob(stem + ".*.vtt") \
-        + glob.glob(stem + ".*.srt") + glob.glob(stem + ".srt") \
-        + glob.glob(stem + ".vtt")
+    safe = glob.escape(stem)         # "Talk [abc123].mp4" is a common name
+    found = [p for end in (".*.json3", ".*.vtt", ".*.srt", ".srt", ".vtt")
+             for p in glob.glob(safe + end)]
+
+    def code_of(p):
+        return os.path.basename(p).lower()[len(os.path.basename(stem)) + 1:].split(".")[0]
+
+    if lang == "auto":
+        lang = spoken_language(video)
+    else:                            # asked for: another language will not do
+        found = [p for p in found if code_of(p).split("-")[0] in (lang, "srt", "vtt")]
     if not found:
         return None
 
     def rank(p):
-        name = os.path.basename(p).lower()
-        code = name[len(os.path.basename(stem)) + 1:].split(".")[0]
+        name, code = os.path.basename(p).lower(), code_of(p)
         score = 0
         if lang not in ("auto", None) and code.startswith(lang):
             score -= 10
@@ -146,17 +184,27 @@ def find_subs(video, lang):
     return sorted(found, key=rank)[0]
 
 
-def from_subs(path):
-    words = parse_json3(path) if path.endswith(".json3") else parse_vtt_srt(path)
-    return words, f"subtitles:{os.path.basename(path)}"
+def from_subs(path, video):
+    """Return (words, source, exact word times?)."""
+    words, exact = parse_json3(path) if path.endswith(".json3") \
+        else (parse_vtt_srt(path), False)
+    # After fetch.py --section the video starts at 0, but yt-dlp leaves the
+    # subtitles at the times of the whole video.
+    skip = video_info(video).get("section_start") or 0
+    if skip:
+        words = [{**w, "s": round(max(w["s"] - skip, 0), 3), "e": round(w["e"] - skip, 3)}
+                 for w in words if w["e"] > skip]
+    return words, f"subtitles:{os.path.basename(path)}", exact
 
 
 # ---------- speech-to-text engines ------------------------------------------
 def extract_wav(video, out):
     wav = os.path.join(out, "audio16k.wav")
     if not os.path.exists(wav):
+        part = os.path.join(out, "audio16k.part.wav")    # half a file is never reused
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", video,
-                        "-vn", "-ac", "1", "-ar", "16000", wav], check=True)
+                        "-vn", "-ac", "1", "-ar", "16000", part], check=True)
+        os.replace(part, wav)
     return wav
 
 
@@ -266,22 +314,24 @@ def main():
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
 
-    words, source, language = [], None, args.lang
+    words, source, language, exact = [], None, args.lang, False
     errors = []
     if args.engine in ("auto", "subs"):
         subs = args.subs or find_subs(args.video, args.lang)
         if subs:
-            words, source = from_subs(subs)
+            words, source, exact = from_subs(subs, args.video)
     if not words and args.engine in ("auto", "faster-whisper"):
         try:
             words, source, language = with_faster_whisper(
                 args.video, args.out, args.lang, args.model)
+            exact = True
         except Exception as exc:  # noqa: BLE001
             errors.append(f"faster-whisper: {exc!r}")
     if not words and args.engine in ("auto", "sherpa"):
         try:
             words, source, language = with_sherpa(
                 args.video, args.out, args.lang, args.model)
+            exact = False
         except Exception as exc:  # noqa: BLE001
             errors.append(f"sherpa-onnx: {exc!r}")
 
@@ -299,16 +349,15 @@ def main():
         language = "ml"
     with open(os.path.join(args.out, "transcript.json"), "w",
               encoding="utf-8") as fh:
-        json.dump({"language": language, "source": source, "words": words,
-                   "segments": segments}, fh, ensure_ascii=False)
+        json.dump({"language": language, "source": source, "exact": exact,
+                   "words": words, "segments": segments}, fh, ensure_ascii=False)
     with open(os.path.join(args.out, "transcript.txt"), "w",
               encoding="utf-8") as fh:
         for seg in segments:
             fh.write(f"[{ts(seg['start'])}] {seg['text']}\n")
     print(json.dumps({"ok": True, "source": source, "language": language,
                       "words": len(words), "segments": len(segments),
-                      "exact_word_timing": "json3" in (source or "")
-                      or "faster-whisper" in (source or ""),
+                      "exact_word_timing": exact,
                       "transcript_txt": os.path.join(args.out, "transcript.txt")},
                      indent=2))
 

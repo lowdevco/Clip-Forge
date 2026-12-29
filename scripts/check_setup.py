@@ -53,7 +53,8 @@ def ffmpeg_filters():
                              capture_output=True, text=True, timeout=20).stdout
     except Exception:  # noqa: BLE001
         return []
-    return [f for f in ("ass", "loudnorm", "boxblur") if f" {f} " in out]
+    return [f for f in ("ass", "perspective", "minterpolate",
+                       "ebur128", "zscale", "boxblur") if f" {f} " in out]
 
 
 def main():

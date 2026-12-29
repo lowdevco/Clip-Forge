@@ -42,7 +42,7 @@ zoom makes it readable, say so and frame on the presenter instead.
 - `"edit": "clean"` by default; `story` if it is a presenter talking and a
   livelier feel suits the channel.
 - `"tighten": true`: tutorials have long pauses while things load or type.
-- Captions on, style `clean`.
+- Captions on: `"captions": "build"`, style `clean`.
 - At most one beat, on the result, with a short callout ("FIXED", "3x
   faster") only when the screen shows it.
 - Hooks promise the one thing: "Stop writing *for loops* for this",

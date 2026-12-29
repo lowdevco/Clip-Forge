@@ -15,7 +15,9 @@ For every window of --len seconds it measures
   loud    how far the sound rises above its surroundings (shouts, gunfire,
           explosions, laughter)
   motion  how much the picture changes (fights, chases, fast cuts)
-and ranks the windows by the two together. The "action" score (0-100) is a
+and ranks the windows by the two together. When YouTube published its "most
+replayed" curve (saved by fetch.py in the .info.json), that counts for more
+than both: it is what real viewers went back to watch. The "action" score (0-100) is a
 rank inside this one video: it says where to look first, not how good the
 moment is. Judge the moment from the filmstrip.
 
@@ -27,10 +29,11 @@ import argparse
 import json
 import os
 import subprocess
+import sys
 
 import numpy as np
 
-from analyze_audio import WIN, loudness, ts
+from analyze_audio import WIN, loudness, replays, ts
 from peek import make_sheet, spread
 
 FPS = 4            # frames per second sampled for motion
@@ -114,6 +117,7 @@ def main():
                     "or scoreboard; changes there count as events")
     ap.add_argument("--no-strips", action="store_true")
     args = ap.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8")
     os.makedirs(args.out, exist_ok=True)
     roi = [int(v) for v in args.roi.split(",")] if args.roi else None
 
@@ -143,6 +147,11 @@ def main():
     r = np.array([ev[s:s + win].sum() for s in starts])
     if roi and r.max() > 0:
         score = 0.65 * score + 0.35 * zscore(r)
+    heat = replays(args.video, n)
+    seen = np.array([heat[s:s + win].max() for s in starts]) if heat is not None else None
+    if seen is not None:
+        score = 0.35 * score + 0.65 * zscore(
+            np.array([heat[s:s + win].mean() for s in starts]))
     rank = score.argsort().argsort() / max(len(score) - 1, 1) * 100
     m_rank = m.argsort().argsort() / max(len(m) - 1, 1) * 100
     a_rank = (a + h).argsort().argsort() / max(len(a) - 1, 1) * 100
@@ -169,6 +178,8 @@ def main():
                "window": f"{ts(t0)}-{ts(t1)}", "action": int(round(rank[i])),
                "loud": int(round(a_rank[i])), "motion": int(round(m_rank[i])),
                "loudest_at": ts(peak), "loudest_t": round(peak, 1)}
+        if seen is not None:
+            row["replayed"] = int(round(float(seen[i]) * 100))
         if roi:
             row["roi_events"] = [round(t, 1) for t in events if t0 <= t < t1]
         if not args.no_strips:
@@ -194,10 +205,12 @@ def main():
     print(f"duration {ts(seconds)}, {len(rows)} windows of {args.length:g}s, "
           "strongest first")
     print(" #  window        action  loud  motion  loudest at"
+          + ("  replayed" if seen is not None else "")
           + ("  region changes" if roi else ""))
     for r in rows:
         print(f"{r['n']:>2}  {r['window']:<12} {r['action']:>6} {r['loud']:>5} "
               f"{r['motion']:>7}  {r['loudest_at']}"
+              + (f"  {r['replayed']:>11}" if seen is not None else "")
               + (f"       {len(r['roi_events'])}" if roi else ""))
     if roi:
         print(f"region {roi}: {len(events)} changes in the whole video")
